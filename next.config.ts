@@ -1,3 +1,5 @@
+import type { NextConfig } from "next";
+
 
 const nextConfig: NextConfig = {
   // Le driver mariadb reste côté Node, hors bundle.

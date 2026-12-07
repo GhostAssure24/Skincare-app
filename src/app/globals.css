@@ -3,8 +3,8 @@
 /*
  * Jetons de design. Une seule stratégie : variables CSS + prefers-color-scheme.
  * Neutres zinc, un seul accent teal. Contrastes vérifiés (WCAG AA) :
- *   clair  : text 16.9:1, muted 7.7:1, accent 5.5:1 sur surface, on-accent 5.3:1
- *   sombre : text 16.5:1, muted 7.4:1, accent 9.9:1 sur surface, on-accent 9.6:1
+ *   clair  : text 17.4:1, muted 7.6:1, accent 5.4:1 sur surface, on-accent 5.2:1, contours 3.4:1
+ *   sombre : text 16.4:1, muted 7.5:1, accent 9.8:1 sur surface, on-accent 8.1:1, contours 3.6:1
  */
 :root {
   --bg: #f6f6f7;
