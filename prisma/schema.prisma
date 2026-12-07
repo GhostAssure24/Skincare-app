@@ -1,0 +1,233 @@
+// Schéma Prisma de skincare-app.
+// La base MySQL tourne dans un conteneur existant : seule DATABASE_URL (.env) est utilisée,
+// lue par prisma.config.ts (CLI) et par l'adaptateur mariadb (runtime, src/lib/prisma.ts).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────
+
+enum SkinType {
+  DRY
+  OILY
+  COMBINATION
+  NORMAL
+}
+
+enum IngredientCategory {
+  EXFOLIANT_AHA
+  EXFOLIANT_BHA
+  EXFOLIANT_PHA
+  RETINOID
+  ANTIOXIDANT
+  HUMECTANT
+  EMOLLIENT
+  SOOTHING
+  BARRIER
+  ANTI_ACNE
+  BRIGHTENING
+  SUNSCREEN_FILTER
+  PRESERVATIVE
+  FRAGRANCE
+  SOLVENT
+  OTHER
+}
+
+enum TimeOfDay {
+  AM
+  PM
+  BOTH
+}
+
+enum ConflictSeverity {
+  LOW
+  MODERATE
+  HIGH
+}
+
+enum ProductCategory {
+  CLEANSER
+  TONER
+  SERUM
+  MOISTURIZER
+  SUNSCREEN
+  TREATMENT
+  MASK
+  OIL
+  EYE_CARE
+}
+
+enum RoutinePeriod {
+  MORNING
+  EVENING
+  WEEKLY
+}
+
+// ─── Utilisateur & profil de peau ─────────────────────────────────────────
+
+model User {
+  id           String        @id @default(cuid())
+  name         String?       @db.VarChar(80)
+  email        String?       @unique @db.VarChar(191)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  skinProfile  SkinProfile?
+  routines     Routine[]
+  routineLogs  RoutineLog[]
+  journal      SkinJournal[]
+  products     Product[]
+}
+
+model SkinProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skinType      SkinType
+  isSensitive   Boolean  @default(false)
+  /// string[] : clés de préoccupations (acne, hyperpigmentation, rides, deshydratation, rougeurs, pores, eclat)
+  concerns      Json
+  /// string[] : slugs d'ingrédients ou familles à éviter (ex. "parfum", "huiles-essentielles", "retinoides")
+  sensitivities Json
+  ageRange      String?  @db.VarChar(16)
+  isPregnant    Boolean  @default(false)
+  sunExposure   String?  @db.VarChar(16)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ─── Référentiel d'ingrédients ────────────────────────────────────────────
+
+model Ingredient {
+  id                 String               @id @default(cuid())
+  slug               String               @unique @db.VarChar(64)
+  inciName           String               @unique @db.VarChar(191)
+  commonName         String               @db.VarChar(120)
+  category           IngredientCategory
+  description        String               @db.Text
+  /// 0 (non comédogène) à 5
+  comedogenicity     Int                  @default(0) @db.TinyInt
+  /// 0 (doux) à 5 (très irritant)
+  irritancy          Int                  @default(0) @db.TinyInt
+  timeOfDay          TimeOfDay            @default(BOTH)
+  photosensitizing   Boolean              @default(false)
+  pregnancySafe      Boolean              @default(true)
+  /// string[] : préoccupations ciblées
+  goodFor            Json
+  /// string[] : alias INCI reconnus par le parser
+  aliases            Json
+  conflictsAsA       IngredientConflict[] @relation("ConflictA")
+  conflictsAsB       IngredientConflict[] @relation("ConflictB")
+  products           ProductIngredient[]
+}
+
+model IngredientConflict {
+  id             String           @id @default(cuid())
+  ingredientAId  String
+  ingredientBId  String
+  ingredientA    Ingredient       @relation("ConflictA", fields: [ingredientAId], references: [id], onDelete: Cascade)
+  ingredientB    Ingredient       @relation("ConflictB", fields: [ingredientBId], references: [id], onDelete: Cascade)
+  severity       ConflictSeverity
+  reason         String           @db.Text
+  recommendation String           @db.Text
+
+  @@unique([ingredientAId, ingredientBId])
+  @@index([ingredientBId])
+}
+
+// ─── Produits ─────────────────────────────────────────────────────────────
+
+model Product {
+  id          String              @id @default(cuid())
+  name        String              @db.VarChar(160)
+  brand       String              @db.VarChar(120)
+  category    ProductCategory
+  inciRaw     String              @db.Text
+  /// null = produit du catalogue partagé, sinon produit ajouté par un utilisateur
+  ownerId     String?
+  owner       User?               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime            @default(now())
+  ingredients ProductIngredient[]
+  steps       RoutineStep[]
+
+  @@index([ownerId])
+}
+
+model ProductIngredient {
+  productId    String
+  ingredientId String
+  /// rang dans la liste INCI (1 = plus concentré)
+  position     Int        @db.SmallInt
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@id([productId, ingredientId])
+  @@index([ingredientId])
+}
+
+// ─── Routines & suivi ─────────────────────────────────────────────────────
+
+model Routine {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String        @db.VarChar(80)
+  period    RoutinePeriod
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  steps     RoutineStep[]
+  logs      RoutineLog[]
+
+  @@index([userId])
+}
+
+model RoutineStep {
+  id        String   @id @default(cuid())
+  routineId String
+  routine   Routine  @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  order     Int      @db.SmallInt
+  note      String?  @db.VarChar(200)
+
+  @@index([routineId, order])
+  @@index([productId])
+}
+
+model RoutineLog {
+  id          String   @id @default(cuid())
+  routineId   String
+  routine     Routine  @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  completedAt DateTime @default(now())
+
+  @@unique([routineId, date])
+  @@index([userId, date])
+}
+
+model SkinJournal {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  /// 1 à 5
+  overall       Int      @db.TinyInt
+  hydration     Int      @db.TinyInt
+  redness       Int      @db.TinyInt
+  breakouts     Int      @db.TinyInt
+  /// string[] : sommeil-court, stress, sport, alcool, sucre, cycle, voyage, soleil...
+  lifestyleTags Json
+  notes         String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, date])
+}
